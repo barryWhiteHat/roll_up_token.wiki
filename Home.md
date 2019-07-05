@@ -28,7 +28,7 @@ leaf = H(pubkey_x, pubkey_y, balance, nonce, token)
  * token (16 bits)
  * nonce (32 bits)
  * balance (128 bits) 
-
+![](https://raw.githubusercontent.com/barryWhiteHat/roll_up_token/master/images/database.png)
 ### Deposits
 Each deposit creates a leaf in the smart contract. The smart contract checks that the token type and balance are correct. 
 Anyone can aggregate these deposits into a deposit tree. 
@@ -36,9 +36,9 @@ Anyone can aggregate these deposits into a deposit tree.
 The operator can add these to the current balance tree by 
 
 1. Proving that a leaf at the same depth as the deposit tree is zero
-2. Replaceing this leaf with the deposit tree 
+2. Replacing this leaf with the deposit tree 
 3. Using the same merkle proof as the deposit tree to calculate the new root of the balance tree. 
-
+![](https://raw.githubusercontent.com/barryWhiteHat/roll_up_token/master/images/deposit.pnghttps://raw.githubusercontent.com/barryWhiteHat/roll_up_token/master/images/deposit.png)
 
 ### Withdraw mechanism
 Leaves can be withdrawn as follows. 
