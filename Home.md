@@ -3,7 +3,7 @@ A merkle tree is used to track accounts and balances. Multiple tokens are suppor
 
 We maintain data availability by making sure that each zkSNARK proof must reveal a list of leaves that were changed and the amount that was transferred inside the EVM. We rely on Ethereum for data availability guarantees. 
 
-The merkle tree is depth 24, which supports 2^24 accounts. Each account can only hold a single token. The system supports multiple tokens.
+The merkle tree is depth 24, which supports 2^24 accounts. Each account can only hold a single token. Multiple tokens can be transfered and traded inside a single block.
 
 ## Glossary of terms/variables:
 
@@ -11,7 +11,7 @@ The merkle tree is depth 24, which supports 2^24 accounts. Each account can only
  * Operator: The party aggragets many signatures into a single snark transaction. 
  * Circuit: The code that defines what the snark allows.
  * Block: ethereum block
- * Epoch: roll_up block which is a single snark proof of a state transition which containts many transactions.
+ * Epoch: roll_up block which is a single snark proof of a state transition which contains many transactions.
  * account tree this is the merkle tree that stores a mapping between accounts and balances
  * account_tree_depth (24) this is the number of layers in the account merkle tree
 
@@ -25,7 +25,7 @@ leaf = H(pubkey_x, pubkey_y, balance, nonce, token)
 #### Inputs
  * public key X (253 bits)
  * public key Y (253 bits) 
- * token (16 bits)
+ * token (32 bits)
  * nonce (32 bits)
  * balance (128 bits) 
 ![](https://raw.githubusercontent.com/barryWhiteHat/roll_up_token/master/images/database.png)
@@ -92,6 +92,35 @@ Its important that no transfers are able to leave the zero address.
         merkle_proof(leaf, merkle_tree, address)
         signatures_validate(sig, nominated_withdraw_addrss)
 ```
+
+## Transfer mechanism
+We have a `balance_tree` with mapping of public key to balance of various tokens. We want to be able to transfer these tokens. The owner of a token creates a signature that signals their consent to update their balance. This signature constaints the following fields
+
+* `from` - Leaf index (account_tree_depth bit unsigned) of sending account
+   * `nonce` - account_tree_depth bit Nonce, to prevent transaction replays
+   * `to` - Leaf index (24 bit unsigned) of receiving account
+   * `amount` - Balance to transfer (16 bit unsigned)
+   * `fee` - The fee to pay the operator
+ * `sig` - Dictionary containing signature
+   * `A` - Public point of signers key
+   * `R` - Public point for EdDSA signature
+   * `s` - Scalar for EdDSA signature (254bit in $\mathbb{F}_p$)
+
+The snark then constraints the operator to processing these transactions in the following way. 
+
+1. Prove that `from` index has a certin public key with a merkle proof
+2. Prove that that public key matches the signature of the transaction
+3. Reduce the balance of that leaf
+4. Incrament the nonce of that leaf
+5. Replace the orginal leaf with this update leaf, using the same merkle proof to insert it into the old tree while keeping every other leaf constant. This merkle root is called the intermediate merkle root
+6. Using this intermediate merkle root prove that the the leaf `to` index is in the merkle tree. 
+7. Check that `to.token_type == from.token_type`
+8. Update teh balance of the `to` leaf. 
+9. Using the same merkle proof as the original proof of membership insert the new leaf into the tree calculatieng the new merkle root. 
+
+If any of these steps fail the whole proof fails. 
+
+This is a single transaction in reality a proof contains many such transations. 
 
 
 ## Transaction Fees
@@ -169,53 +198,6 @@ Smart contract
     function add_token() {
     
     }
-
-## Transaction Format
-### Snark Transactions
-
-EdDSA signatures are used by users to send transactions. The operator uses these transactions to make a snark proof.
-
-These are provided to the operator in the off-chain transaction. The transaction is represented as a JSON document:
-
-```json
-{
-   "tx": {
-      "from": index,
-      "nonce": nnn,
-      "to": public_key_x,
-      "amount": nnn,
-      "fee": nnn, 
-      "dependent_payments": [[to, from, amount], [to, from, amount]]
-      "hash_to_from_amount": nnn
-   }
-   "sig": {
-       "A": [pubkey.x, pubkey.y],
-       "R": [R.x, R.y],
-       "s": nnn
-   }
-}
-```
-
-To verify the transaction:
-
-```python
-m = H(tx.from, tx.to, tx.amount, tx.fee)
-
-assert True == eddsa_verify(m, sig.A, sig.R, sig.s)
-```
-
-Fields:
-
- * `tx` - Dictionary with transaction details
-   * `from` - Leaf index (account_tree_depth bit unsigned) of sending account
-   * `nonce` - account_tree_depth bit Nonce, to prevent transaction replays
-   * `to` - Leaf index (24 bit unsigned) of receiving account
-   * `amount` - Balance to transfer (16 bit unsigned)
-   * `fee` - The fee to pay the operator
- * `sig` - Dictionary containing signature
-   * `A` - Public point of signers key
-   * `R` - Public point for EdDSA signature
-   * `s` - Scalar for EdDSA signature (254bit in $\mathbb{F}_p$)
 
 
 # Operator selection mechanisim
@@ -348,3 +330,38 @@ function proveBlock(
 ```
 
 When an operator proves a block, it will reference the previously committed block by number to first check that the digest produced by `H(transactions)` matches the digest stored for the commited block and will then retrieve the necessary on-chain data (i.e. accounts root, balances root) to be used for zkSNARK verification along with `proof` and the sequentially hashed output created for `transactions` (so that we can check that the transactions provided on-chain match the transactions used in the circuit).
+
+
+## Transaction Format
+### Snark Transactions
+
+EdDSA signatures are used by users to send transactions. The operator uses these transactions to make a snark proof.
+
+These are provided to the operator in the off-chain transaction. The transaction is represented as a JSON document:
+
+```json
+{
+   "tx": {
+      "from": index,
+      "nonce": nnn,
+      "to": public_key_x,
+      "amount": nnn,
+      "fee": nnn, 
+      "dependent_payments": [[to, from, amount], [to, from, amount]]
+      "hash_to_from_amount": nnn
+   }
+   "sig": {
+       "A": [pubkey.x, pubkey.y],
+       "R": [R.x, R.y],
+       "s": nnn
+   }
+}
+```
+
+To verify the transaction:
+
+```python
+m = H(tx.from, tx.to, tx.amount, tx.fee)
+
+assert True == eddsa_verify(m, sig.A, sig.R, sig.s)
+```
